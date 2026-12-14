@@ -6,10 +6,17 @@ That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 """
 
 import sqlite3
+import os
+from dotenv import load_dotenv
 
 from flask import Flask, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import jwt
+from datetime import datetime, timedelta
+
+load_dotenv()
+JWT_SECRET = os.getenv("JWT_SECRET")
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
@@ -86,7 +93,22 @@ def login():
     if row is None or not check_password_hash(row["password_hash"], password):
         return jsonify({"error": "Invalid credentials"}), 401
 
-    return jsonify({"id": row["id"], "username": row["username"]}), 200
+    user_id = row["id"]
+
+    payload = {
+        "sub": str(user_id),  # subject must be a string
+        "exp": datetime.utcnow() + timedelta(hours=1),
+    }
+
+    token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+    return jsonify(
+        {
+            "id": user_id,
+            "username": row["username"],
+            "token": token,
+        }
+    ), 200
 
 
 @app.get("/recipes")
