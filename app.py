@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from flask import Flask, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import jwt
+from jose import jwt
 from datetime import datetime, timedelta
 
 load_dotenv()
@@ -76,6 +76,47 @@ def create_user():
     return jsonify({"id": cur.lastrowid, "username": username, "email": email}), 201
 
 
+@app.post("/register")
+def register():
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    email = (data.get("email") or "").strip()
+    password = (data.get("password") or "").strip()
+
+    if not username or not email or not password:
+        return jsonify({"error": "username, email, and password are required"}), 400
+
+    password_hash = generate_password_hash(password, method="pbkdf2:sha256")
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            INSERT INTO users (username, email, password_hash)
+            VALUES (?, ?, ?)
+            """,
+            (username, email, password_hash),
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "username or email already taken"}), 409
+
+    # fetch created user including role
+    row = db.execute(
+        "SELECT id, username, email, role FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+
+    return jsonify(
+        {
+            "id": row["id"],
+            "username": row["username"],
+            "email": row["email"],
+            "role": row["role"],
+        }
+    ), 201
+
+
 @app.post("/login")
 def login():
     data = request.get_json(silent=True) or {}
@@ -86,7 +127,7 @@ def login():
         return jsonify({"error": "username and password are required"}), 400
 
     row = get_db().execute(
-        "SELECT id, username, password_hash FROM users WHERE username = ?",
+        "SELECT id, username, password_hash, role FROM users WHERE username = ?",
         (username,),
     ).fetchone()
 
@@ -96,7 +137,8 @@ def login():
     user_id = row["id"]
 
     payload = {
-        "sub": str(user_id),  # subject must be a string
+        "sub": str(user_id),                  # subject must be a string
+        "role": row["role"],                 # 🔹 carry role in the token
         "exp": datetime.utcnow() + timedelta(hours=1),
     }
 
@@ -106,6 +148,7 @@ def login():
         {
             "id": user_id,
             "username": row["username"],
+            "role": row["role"],             # 🔹 helpful for debugging
             "token": token,
         }
     ), 200
@@ -138,10 +181,12 @@ def create_recipe():
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except jwt.InvalidTokenError:
+    except jwt.ExpiredSignatureError:
+        return jsonify({"error": "token expired, please log in again"}), 401
+    except jwt.JWTError:
         return jsonify({"error": "invalid token"}), 401
 
-    user_id = payload.get("sub")
+    user_id = int(payload.get("sub"))
 
     data = request.get_json(silent=True)
 
@@ -179,14 +224,33 @@ def update_recipe(recipe_id):
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except jwt.InvalidTokenError:
+    except jwt.ExpiredSignatureError:
+        return jsonify({"error": "token expired, please log in again"}), 401
+    except jwt.JWTError:
         return jsonify({"error": "invalid token"}), 401
 
-    user_id = payload.get("sub")
+    user_id = int(payload.get("sub"))
+    role = payload.get("role")  # 👈 new
 
+    db = get_db()
+
+    # 1) Load the recipe
+    row = db.execute(
+        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    if row is None:
+        return jsonify({"error": "recipe not found"}), 404
+
+    # 2) Check admin or ownership
+    if role != "admin" and row["owner_id"] != user_id:
+        # Authenticated but not admin and not the owner → 403 Forbidden
+        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
+
+    # 3) Proceed with update as before
     data = request.get_json(silent=True)
     if not data:
         return jsonify({"error": "a JSON body is required"}), 400
+
     fields, values = [], []
     for column in ("title", "ingredients", "instructions"):
         if column in data:
@@ -197,8 +261,9 @@ def update_recipe(recipe_id):
         values.append(1 if data["is_public"] else 0)
     if not fields:
         return jsonify({"error": "nothing to update"}), 400
+
     values.append(recipe_id)
-    db = get_db()
+
     try:
         cur = db.execute(
             f"UPDATE recipes SET {', '.join(fields)} WHERE id = ?", values
@@ -206,8 +271,8 @@ def update_recipe(recipe_id):
         db.commit()
     except sqlite3.IntegrityError:
         return jsonify({"error": "a recipe with that title already exists"}), 409
-    if cur.rowcount == 0:
-        return jsonify({"error": "recipe not found"}), 404
+
+    # After update, reload row (or reuse if you prefer)
     row = db.execute(
         "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
@@ -225,16 +290,30 @@ def delete_recipe(recipe_id):
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except jwt.InvalidTokenError:
+    except jwt.ExpiredSignatureError:
+        return jsonify({"error": "token expired, please log in again"}), 401
+    except jwt.JWTError:
         return jsonify({"error": "invalid token"}), 401
 
-    user_id = payload.get("sub")
+    user_id = int(payload.get("sub"))
+    role = payload.get("role")
 
     db = get_db()
-    cur = db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
-    db.commit()
-    if cur.rowcount == 0:
+
+    # 1) Load the recipe
+    row = db.execute(
+        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    if row is None:
         return jsonify({"error": "recipe not found"}), 404
+
+    # 2) Check admin or ownership
+    if role != "admin" and row["owner_id"] != user_id:
+        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
+
+    # 3) Delete now that we know the user is admin or the owner
+    db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+    db.commit()
     return "", 204
 
 
