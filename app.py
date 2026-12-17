@@ -7,6 +7,7 @@ That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 
 import sqlite3
 import os
+from functools import wraps
 from dotenv import load_dotenv
 
 from flask import Flask, g, jsonify, request
@@ -20,6 +21,32 @@ JWT_SECRET = os.getenv("JWT_SECRET")
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
+
+
+def token_required(route_fn):
+    @wraps(route_fn)
+    def wrapper(*args, **kwargs):
+        auth_header = request.headers.get("Authorization")
+
+        if not auth_header or not auth_header.startswith("Bearer "):
+            return jsonify({"error": "missing or invalid authorization header"}), 401
+
+        token = auth_header[len("Bearer "):].strip()
+
+        try:
+            payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        except jwt.ExpiredSignatureError:
+            return jsonify({"error": "token expired, please log in again"}), 401
+        except jwt.JWTError:
+            return jsonify({"error": "invalid token"}), 401
+
+        user_id = int(payload.get("sub"))
+        role = payload.get("role")
+
+        # Call the original route, passing user_id and role in
+        return route_fn(*args, user_id=user_id, role=role, **kwargs)
+
+    return wrapper
 
 
 def get_db():
@@ -171,42 +198,30 @@ def get_recipe(recipe_id):
 
 
 @app.post("/recipes")
-def create_recipe():
-    auth_header = request.headers.get("Authorization")
-
-    if not auth_header or not auth_header.startswith("Bearer "):
-        return jsonify({"error": "missing or invalid authorization header"}), 401
-
-    token = auth_header[len("Bearer "):].strip()
-
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except jwt.ExpiredSignatureError:
-        return jsonify({"error": "token expired, please log in again"}), 401
-    except jwt.JWTError:
-        return jsonify({"error": "invalid token"}), 401
-
-    user_id = int(payload.get("sub"))
-
+@token_required
+def create_recipe(user_id, role):
     data = request.get_json(silent=True)
 
     if not data or not data.get("title") or not data.get("ingredients"):
         return jsonify({"error": "title and ingredients are required"}), 400
+
     db = get_db()
     try:
         cur = db.execute(
-            "INSERT INTO recipes (title, ingredients, instructions, is_public)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO recipes (title, ingredients, instructions, is_public, owner_id)"
+            " VALUES (?, ?, ?, ?, ?)",
             (
                 data["title"],
                 data["ingredients"],
                 data.get("instructions", ""),
                 1 if data.get("is_public", True) else 0,
+                user_id,  # 👈 verified owner
             ),
         )
         db.commit()
     except sqlite3.IntegrityError:
         return jsonify({"error": "a recipe with that title already exists"}), 409
+
     row = db.execute(
         "SELECT * FROM recipes WHERE id = ?", (cur.lastrowid,)
     ).fetchone()
@@ -214,24 +229,8 @@ def create_recipe():
 
 
 @app.patch("/recipes/<int:recipe_id>")
-def update_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization")
-
-    if not auth_header or not auth_header.startswith("Bearer "):
-        return jsonify({"error": "missing or invalid authorization header"}), 401
-
-    token = auth_header[len("Bearer "):].strip()
-
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except jwt.ExpiredSignatureError:
-        return jsonify({"error": "token expired, please log in again"}), 401
-    except jwt.JWTError:
-        return jsonify({"error": "invalid token"}), 401
-
-    user_id = int(payload.get("sub"))
-    role = payload.get("role")  # 👈 new
-
+@token_required
+def update_recipe(recipe_id, user_id, role):
     db = get_db()
 
     # 1) Load the recipe
@@ -280,24 +279,8 @@ def update_recipe(recipe_id):
 
 
 @app.delete("/recipes/<int:recipe_id>")
-def delete_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization")
-
-    if not auth_header or not auth_header.startswith("Bearer "):
-        return jsonify({"error": "missing or invalid authorization header"}), 401
-
-    token = auth_header[len("Bearer "):].strip()
-
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except jwt.ExpiredSignatureError:
-        return jsonify({"error": "token expired, please log in again"}), 401
-    except jwt.JWTError:
-        return jsonify({"error": "invalid token"}), 401
-
-    user_id = int(payload.get("sub"))
-    role = payload.get("role")
-
+@token_required
+def delete_recipe(recipe_id, user_id, role):
     db = get_db()
 
     # 1) Load the recipe
