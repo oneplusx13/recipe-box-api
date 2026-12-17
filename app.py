@@ -205,6 +205,12 @@ def create_recipe(user_id, role):
     if not data or not data.get("title") or not data.get("ingredients"):
         return jsonify({"error": "title and ingredients are required"}), 400
 
+    raw_ingredients = data["ingredients"]
+    if isinstance(raw_ingredients, list):
+        ingredients_str = ", ".join(raw_ingredients)
+    else:
+        ingredients_str = str(raw_ingredients)
+
     db = get_db()
     try:
         cur = db.execute(
@@ -212,10 +218,10 @@ def create_recipe(user_id, role):
             " VALUES (?, ?, ?, ?, ?)",
             (
                 data["title"],
-                data["ingredients"],
+                ingredients_str,
                 data.get("instructions", ""),
                 1 if data.get("is_public", True) else 0,
-                user_id,  # 👈 verified owner
+                int(user_id),
             ),
         )
         db.commit()
