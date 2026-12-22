@@ -1,3 +1,6 @@
+import os
+
+
 class Config:
     DEBUG = False
     JWT_ALGORITHM = "HS256"
@@ -14,7 +17,12 @@ class DevelopmentConfig(Config):
 class ProductionConfig(Config):
     DEBUG = False
     DATABASE = "prod_recipes.db"
-    JWT_SECRET = "change-me-in-real-prod"
+    JWT_SECRET = os.environ.get("JWT_SECRET")
+
+    if not JWT_SECRET:
+        raise RuntimeError(
+            "JWT_SECRET environment variable must be set for ProductionConfig"
+        )
 
 
 CONFIG_MAP = {
