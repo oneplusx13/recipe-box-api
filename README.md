@@ -1,39 +1,124 @@
 # Recipe Box API
 
-A small, working Flask + SQLite API for keeping recipes. Full CRUD, clean
-status codes - and **no authentication at all**. Anyone who can reach it can
-read, change, or delete anything. In BE104 you fix that: real users, hashed
-passwords, JSON Web Tokens, ownership rules, and middleware.
+A modular RESTful API for managing recipes and user accounts, built with Python, Flask, and SQLite. It uses JWT authentication (`python-jose` HS256), role-based ownership authorization, and a layered application-factory architecture.
 
-## Run it
+---
 
-```
-python init_db.py
-python app.py
-```
+## Project Structure
 
-Requires Python 3.10+ and Flask (`pip install -r requirements.txt`).
+recipe-box-api/
+├── app/
+│   ├── __init__.py          # Application factory (create_app), helpers (token_required, recipe_to_dict), and blueprint registration
+│   ├── config.py            # Config classes (Config, DevelopmentConfig, ProductionConfig, CONFIG_MAP)
+│   ├── db.py                # SQLite connection lifecycle (get_db) and schema initialization (init_db)
+│   ├── models.py            # Data access layer for recipe SQL queries
+│   ├── routes_auth.py       # Auth blueprint (auth_bp): /login
+│   ├── routes_recipes.py    # Recipes blueprint (recipes_bp): /recipes CRUD endpoints
+│   └── services/
+│       └── recipe_service.py # Business rules and ownership checks for recipe operations
+├── recipes.db               # Development SQLite database (auto-initialized)
+└── README.md
 
-## Try it
+---
 
-```
-curl http://127.0.0.1:5000/recipes
-curl http://127.0.0.1:5000/recipes/1
-curl -X POST http://127.0.0.1:5000/recipes -H "Content-Type: application/json" \
-     -d '{"title": "Toast", "ingredients": "bread"}'
-curl -X DELETE http://127.0.0.1:5000/recipes/1
-```
+## Features
 
-## Endpoints
+- **Application Factory & Environment Config:** `create_app(config_name)` loads settings from `CONFIG_MAP` (`development` or `production`). Production mode enforces setting the `JWT_SECRET` environment variable and raises a `RuntimeError` if it is missing.
+- **Modular Routing with Blueprints:** Auth and recipe endpoints are split into `auth_bp` and `recipes_bp` with `url_prefix=""` to preserve clean URLs.
+- **Layered Architecture:**
+  - **Routes (`routes_recipes.py`)** handle HTTP requests, status codes, and JSON serialization.
+  - **Services (`services/recipe_service.py`)** enforce business rules (e.g., ownership checks, defaults, ingredient normalization).
+  - **Models (`models.py`)** isolate raw SQLite queries from HTTP handlers.
+- **Authentication & Authorization:**
+  - Passwords hashed with Werkzeug (`pbkdf2:sha256`).
+  - Bearer JWT tokens issued on `/login` containing `sub` (user ID), `role`, `iat`, and `exp`.
+  - Modifying or deleting a recipe requires either the recipe owner or an `admin` role (`403 Forbidden` otherwise).
 
-| Method | Path | Success | Errors |
+---
+
+## Setup & Installation
+
+1. **Create and activate a virtual environment**
+
+   python3 -m venv .venv
+   source .venv/bin/activate
+
+2. **Install dependencies**
+
+   pip install flask python-jose werkzeug
+
+3. **Run in development mode**
+
+   flask --app "app:create_app('development')" run --debug
+
+   The database tables (`users` and `recipes`) are automatically created via `init_db(app)` using `CREATE TABLE IF NOT EXISTS`.
+
+4. **Run in production mode**
+   You must export `JWT_SECRET` before starting the app in production:
+
+   export JWT_SECRET="your-strong-random-secret"
+   flask --app "app:create_app('production')" run
+
+---
+
+## Configuration
+
+| Environment | Class | Database | `JWT_SECRET` |
 |---|---|---|---|
-| GET | /recipes | 200 | |
-| GET | /recipes/&lt;id&gt; | 200 | 404 |
-| POST | /recipes | 201 | 400 bad body · 409 duplicate title |
-| PATCH | /recipes/&lt;id&gt; | 200 | 400 · 404 · 409 |
-| DELETE | /recipes/&lt;id&gt; | 204 | 404 |
+| `development` | `DevelopmentConfig` | `recipes.db` | `"dev-secret-change-me"` |
+| `production` | `ProductionConfig` | `prod_recipes.db` | Required from `os.environ["JWT_SECRET"]` |
 
-`is_public` is stored on every recipe but nothing enforces it yet - by the end
-of Unit 3, private recipes will only be visible to their owners.
-cloned and set up by me on my local machine
+---
+
+## API Endpoints
+
+### Health Check
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/` | No | Returns API status message |
+
+### Auth & Users
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/users` | No | Create a new user (`username`, `email`, `password`) |
+| `POST` | `/register` | No | Alias for `POST /users` |
+| `POST` | `/login` | No | Authenticate and receive a Bearer JWT |
+
+### Recipes
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/recipes` | No | List all recipes |
+| `GET` | `/recipes/<id>` | No | Get a single recipe by ID |
+| `POST` | `/recipes` | Bearer JWT | Create a new recipe (assigns `owner_id` from token) |
+| `PATCH` | `/recipes/<id>` | Bearer JWT | Update a recipe (owner or `admin` only) |
+| `DELETE` | `/recipes/<id>` | Bearer JWT | Delete a recipe (owner or `admin` only) |
+
+---
+
+## Quick Test Examples (`curl`)
+
+**1. Register a user**
+
+curl -X POST http://127.0.0.1:5000/register \
+  -H "Content-Type: application/json" \
+  -d '{"username": "user1", "email": "user1@example.com", "password": "password123"}'
+
+**2. Log in and grab the JWT**
+
+curl -X POST http://127.0.0.1:5000/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "user1", "password": "password123"}'
+
+**3. Create a recipe**
+
+curl -X POST http://127.0.0.1:5000/recipes \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Grilled Cheese", "ingredients": ["bread", "cheddar", "butter"], "instructions": "Toast until golden."}'
+
+**4. Update a recipe**
+
+curl -X PATCH http://127.0.0.1:5000/recipes/1 \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Classic Grilled Cheese"}'
