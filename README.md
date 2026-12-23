@@ -6,29 +6,31 @@ A modular RESTful API for managing recipes and user accounts, built with Python,
 
 ## Project Structure
 
+```text
 recipe-box-api/
 ├── app/
-│   ├── __init__.py          # Application factory (create_app), helpers (token_required, recipe_to_dict), and blueprint registration
-│   ├── config.py            # Config classes (Config, DevelopmentConfig, ProductionConfig, CONFIG_MAP)
-│   ├── db.py                # SQLite connection lifecycle (get_db) and schema initialization (init_db)
-│   ├── models.py            # Data access layer for recipe SQL queries
-│   ├── routes_auth.py       # Auth blueprint (auth_bp): /login
-│   ├── routes_recipes.py    # Recipes blueprint (recipes_bp): /recipes CRUD endpoints
+│   ├── __init__.py           # App factory (create_app), helpers, and blueprint registration
+│   ├── config.py             # Config classes (Config, DevelopmentConfig, ProductionConfig, CONFIG_MAP)
+│   ├── db.py                 # SQLite connection lifecycle (get_db) and schema init (init_db)
+│   ├── models.py             # Data access layer for recipe SQL queries
+│   ├── routes_auth.py        # Auth blueprint (auth_bp): /login
+│   ├── routes_recipes.py     # Recipes blueprint (recipes_bp): /recipes CRUD endpoints
 │   └── services/
-│       └── recipe_service.py # Business rules and ownership checks for recipe operations
-├── recipes.db               # Development SQLite database (auto-initialized)
+│       └── recipe_service.py # Business rules and ownership checks for recipes
+├── recipes.db                # Development SQLite database (auto-initialized)
 └── README.md
+```
 
 ---
 
 ## Features
 
-- **Application Factory & Environment Config:** `create_app(config_name)` loads settings from `CONFIG_MAP` (`development` or `production`). Production mode enforces setting the `JWT_SECRET` environment variable and raises a `RuntimeError` if it is missing.
-- **Modular Routing with Blueprints:** Auth and recipe endpoints are split into `auth_bp` and `recipes_bp` with `url_prefix=""` to preserve clean URLs.
+- **Application Factory & Environment Config:** `create_app(config_name)` loads settings from `CONFIG_MAP` (`development` or `production`). Production mode requires `JWT_SECRET` in the environment and raises a `RuntimeError` if it is missing.
+- **Modular Routing with Blueprints:** Auth and recipe endpoints are split into `auth_bp` and `recipes_bp` with `url_prefix=""`.
 - **Layered Architecture:**
-  - **Routes (`routes_recipes.py`)** handle HTTP requests, status codes, and JSON serialization.
-  - **Services (`services/recipe_service.py`)** enforce business rules (e.g., ownership checks, defaults, ingredient normalization).
-  - **Models (`models.py`)** isolate raw SQLite queries from HTTP handlers.
+  - **Routes** (`routes_recipes.py`) handle HTTP requests, status codes, and JSON serialization.
+  - **Services** (`services/recipe_service.py`) enforce business rules (ownership checks, defaults, ingredient normalization).
+  - **Models** (`models.py`) isolate raw SQLite queries from HTTP handlers.
 - **Authentication & Authorization:**
   - Passwords hashed with Werkzeug (`pbkdf2:sha256`).
   - Bearer JWT tokens issued on `/login` containing `sub` (user ID), `role`, `iat`, and `exp`.
@@ -39,25 +41,28 @@ recipe-box-api/
 ## Setup & Installation
 
 1. **Create and activate a virtual environment**
-
+   ```bash
    python3 -m venv .venv
    source .venv/bin/activate
+   ```
 
 2. **Install dependencies**
-
+   ```bash
    pip install flask python-jose werkzeug
+   ```
 
 3. **Run in development mode**
-
+   ```bash
    flask --app "app:create_app('development')" run --debug
-
-   The database tables (`users` and `recipes`) are automatically created via `init_db(app)` using `CREATE TABLE IF NOT EXISTS`.
+   ```
+   Database tables (`users` and `recipes`) are automatically created via `init_db(app)` using `CREATE TABLE IF NOT EXISTS`.
 
 4. **Run in production mode**
-   You must export `JWT_SECRET` before starting the app in production:
-
+   Export `JWT_SECRET` before starting the app:
+   ```bash
    export JWT_SECRET="your-strong-random-secret"
    flask --app "app:create_app('production')" run
+   ```
 
 ---
 
@@ -98,27 +103,31 @@ recipe-box-api/
 ## Quick Test Examples (`curl`)
 
 **1. Register a user**
-
-curl -X POST http://127.0.0.1:5000/register \
+```bash
+curl -X POST [http://127.0.0.1:5000/register](http://127.0.0.1:5000/register) \
   -H "Content-Type: application/json" \
   -d '{"username": "user1", "email": "user1@example.com", "password": "password123"}'
+```
 
 **2. Log in and grab the JWT**
-
-curl -X POST http://127.0.0.1:5000/login \
+```bash
+curl -X POST [http://127.0.0.1:5000/login](http://127.0.0.1:5000/login) \
   -H "Content-Type: application/json" \
   -d '{"username": "user1", "password": "password123"}'
+```
 
 **3. Create a recipe**
-
-curl -X POST http://127.0.0.1:5000/recipes \
+```bash
+curl -X POST [http://127.0.0.1:5000/recipes](http://127.0.0.1:5000/recipes) \
   -H "Authorization: Bearer <ACCESS_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{"title": "Grilled Cheese", "ingredients": ["bread", "cheddar", "butter"], "instructions": "Toast until golden."}'
+```
 
 **4. Update a recipe**
-
-curl -X PATCH http://127.0.0.1:5000/recipes/1 \
+```bash
+curl -X PATCH [http://127.0.0.1:5000/recipes/1](http://127.0.0.1:5000/recipes/1) \
   -H "Authorization: Bearer <ACCESS_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{"title": "Classic Grilled Cheese"}'
+```
