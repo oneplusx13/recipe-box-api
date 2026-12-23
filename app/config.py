@@ -14,18 +14,20 @@ class DevelopmentConfig(Config):
     JWT_SECRET = "dev-secret-change-me"
 
 
+class TestingConfig(Config):
+    DEBUG = True
+    DATABASE = "test_recipes.db"
+    JWT_SECRET = "test-secret-change-me"
+
+
 class ProductionConfig(Config):
     DEBUG = False
     DATABASE = "prod_recipes.db"
     JWT_SECRET = os.environ.get("JWT_SECRET")
 
-    if not JWT_SECRET:
-        raise RuntimeError(
-            "JWT_SECRET environment variable must be set for ProductionConfig"
-        )
-
 
 CONFIG_MAP = {
     "development": DevelopmentConfig,
+    "testing": TestingConfig,
     "production": ProductionConfig,
 }

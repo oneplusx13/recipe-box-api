@@ -1,21 +1,37 @@
 from flask import Blueprint, g, jsonify, request
 
-from . import recipe_to_dict, token_required
 from .models import (
     create_recipe_in_db,
     delete_recipe_in_db,
-    get_all_recipes,
     get_recipe_by_id,
 )
-from .services.recipe_service import update_recipe_service
+from .services.auth_service import token_required
+from .services.recipe_service import (
+    list_recipes_by_owner_service,
+    recipe_to_dict,
+    update_recipe_service,
+)
 
 recipes_bp = Blueprint("recipes", __name__, url_prefix="")
 
 
 @recipes_bp.get("/recipes")
+@token_required
 def list_recipes():
-    rows = get_all_recipes()
-    return jsonify([recipe_to_dict(row) for row in rows]), 200
+    recipes, error = list_recipes_by_owner_service(g.user_id)
+    if error:
+        message, status = error
+        return jsonify({"error": message}), status
+    return jsonify(recipes), 200
+
+
+@recipes_bp.get("/recipes/owner/<int:owner_id>")
+def list_recipes_by_owner(owner_id):
+    recipes, error = list_recipes_by_owner_service(owner_id)
+    if error:
+        message, status = error
+        return jsonify({"error": message}), status
+    return jsonify(recipes), 200
 
 
 @recipes_bp.get("/recipes/<int:recipe_id>")
