@@ -1,6 +1,6 @@
 # Recipe Box API
 
-A modular RESTful API for managing recipes and user accounts, built with Python, Flask, and SQLite. It uses JWT authentication (`python-jose` HS256), role-based ownership authorization, and a layered application-factory architecture.
+A modular RESTful API for managing recipes and user accounts, built with Python, Flask, SQLite, and Flask-SQLAlchemy. It uses JWT authentication (`python-jose` HS256), role-based ownership authorization, and a layered application-factory architecture.
 
 ---
 
@@ -9,17 +9,20 @@ A modular RESTful API for managing recipes and user accounts, built with Python,
 ```text
 recipe-box-api/
 ├── app/
-│   ├── __init__.py           # App factory (create_app) and blueprint registration
+│   ├── __init__.py           # App factory (create_app), SQLAlchemy init, and blueprint registration
 │   ├── config.py             # Config classes (Development, Testing, Production, CONFIG_MAP)
-│   ├── db.py                 # SQLite connection lifecycle (get_db) and schema init (init_db)
-│   ├── models.py             # Data access layer for recipe SQL queries
+│   ├── db.py                 # Raw SQLite connection lifecycle (get_db) and schema init (init_db)
+│   ├── extensions.py         # Unplugged Flask-SQLAlchemy extension instance (db)
+│   ├── models.py             # SQLAlchemy ORM models (User, Recipe) and raw SQLite CRUD helpers
 │   ├── routes_auth.py        # Auth blueprint (auth_bp): /register, /login
 │   ├── routes_recipes.py     # Recipes blueprint (recipes_bp): /recipes CRUD endpoints
 │   └── services/
 │       ├── auth_service.py   # User registration, login, and token_required decorator
 │       └── recipe_service.py # Business rules, ownership checks, and recipe_to_dict
+├── instance/
+│   └── recipes.db            # Development SQLite database (auto-initialized)
+├── requirements.txt          # Python dependencies
 ├── verify_plan.py            # Standalone contract verification script (uses test_recipes.db)
-├── recipes.db                # Development SQLite database (auto-initialized)
 └── README.md
 ```
 
@@ -28,11 +31,14 @@ recipe-box-api/
 ## Features
 
 - **Application Factory & Environment Config:** `create_app(config_name)` loads settings from `CONFIG_MAP` (`development`, `testing`, or `production`). Production mode requires `JWT_SECRET` in the environment and raises a `RuntimeError` if missing.
+- **Flask-SQLAlchemy Alongside Raw SQLite:**
+  - `app/extensions.py` provides the shared `SQLAlchemy()` instance, initialized via `sqlalchemy_db.init_app(app)` in `create_app()` (aliased to avoid colliding with the `app.db` module).
+  - `app/models.py` defines `User` and `Recipe` ORM models matching the existing SQLite schemas alongside the legacy raw SQLite helpers while migrating queries incrementally.
 - **Modular Routing with Blueprints:** Auth and recipe endpoints are split into `auth_bp` and `recipes_bp` with `url_prefix=""`.
 - **Layered Architecture:**
   - **Routes** (`routes_auth.py`, `routes_recipes.py`) handle HTTP requests, status codes, and JSON serialization.
   - **Services** (`services/auth_service.py`, `services/recipe_service.py`) enforce business rules, auth, ownership checks, and data shaping.
-  - **Models** (`models.py`) isolate raw SQLite queries from HTTP handlers.
+  - **Models** (`models.py`) house ORM definitions and isolate database queries from HTTP handlers.
 - **Authentication & Authorization:**
   - Passwords hashed with Werkzeug (`pbkdf2:sha256`).
   - Bearer JWT tokens issued on `/login` containing `sub` (user ID), `role`, `iat`, and `exp` (Unix timestamps).
@@ -45,26 +51,27 @@ recipe-box-api/
 
 1. **Create and activate a virtual environment**
    ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
+   python3 -m venv venv
+   source venv/bin/activate
    ```
 
 2. **Install dependencies**
    ```bash
-   pip install flask python-jose werkzeug
+   pip install -r requirements.txt
    ```
+   *(Includes `flask`, `flask-sqlalchemy`, `python-jose`, and `werkzeug`.)*
 
 3. **Run in development mode**
    ```bash
    flask --app "app:create_app('development')" run --debug
    ```
-   Database tables (`users` and `recipes`) are automatically created via `init_db(app)` using `CREATE TABLE IF NOT EXISTS`.
+   Database tables (`users` and `recipes`) are automatically created in `instance/recipes.db` via `init_db(app)` using `CREATE TABLE IF NOT EXISTS`.
 
 4. **Run contract verification tests**
    ```bash
    python3 verify_plan.py
    ```
-   Resets and runs against `test_recipes.db`, keeping `recipes.db` untouched.
+   Resets and runs 7 contract checks against `test_recipes.db` using Flask's `test_client()` without starting a server, leaving `instance/recipes.db` untouched.
 
 5. **Run in production mode**
    Export `JWT_SECRET` before starting the app:
@@ -77,11 +84,13 @@ recipe-box-api/
 
 ## Configuration
 
-| Environment | Class | Database | `JWT_SECRET` |
-|---|---|---|---|
-| `development` | `DevelopmentConfig` | `recipes.db` | `"dev-secret-change-me"` |
-| `testing` | `TestingConfig` | `test_recipes.db` | `"test-secret-change-me"` |
-| `production` | `ProductionConfig` | `prod_recipes.db` | Required from `os.environ["JWT_SECRET"]` |
+All environments set `SQLALCHEMY_TRACK_MODIFICATIONS = False` and derive `SQLALCHEMY_DATABASE_URI` as `f"sqlite:///{DATABASE}"`.
+
+| Environment | Class | `DATABASE` | `SQLALCHEMY_DATABASE_URI` | `JWT_SECRET` |
+|---|---|---|---|---|
+| `development` | `DevelopmentConfig` | `instance/recipes.db` | `sqlite:///instance/recipes.db` | `"dev-secret-change-me"` |
+| `testing` | `TestingConfig` | `test_recipes.db` | `sqlite:///test_recipes.db` | `"test-secret-change-me"` |
+| `production` | `ProductionConfig` | `prod_recipes.db` | `sqlite:///prod_recipes.db` | Required from `os.environ["JWT_SECRET"]` |
 
 ---
 
