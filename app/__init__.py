@@ -1,6 +1,7 @@
 from flask import Flask, g, jsonify
 
 from app.config import CONFIG_MAP
+from app.extensions import db as sqlalchemy_db
 from .db import init_db
 
 
@@ -15,6 +16,7 @@ def create_app(config_name="development"):
     if config_name == "production" and not app.config.get("JWT_SECRET"):
         raise RuntimeError("JWT_SECRET environment variable must be set in production")
 
+    sqlalchemy_db.init_app(app)
     init_db(app)
 
     from .routes_auth import auth_bp
