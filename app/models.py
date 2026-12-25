@@ -11,7 +11,7 @@ class User(db.Model):
     password_hash = db.Column(db.String, nullable=False)
     role = db.Column(db.String, nullable=False, default="user")
 
-    recipes = db.relationship("Recipe", back_populates="user")
+    recipes = db.relationship("Recipe", back_populates="owner")
 
 
 class Recipe(db.Model):
@@ -23,7 +23,7 @@ class Recipe(db.Model):
     instructions = db.Column(db.String, nullable=False, default="")
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
 
-    user = db.relationship("User", back_populates="recipes")
+    owner = db.relationship("User", back_populates="recipes")
 
     def to_dict(self):
         return {

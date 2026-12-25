@@ -1,38 +1,24 @@
-from flask import Flask, g, jsonify
+from flask import Flask
 
-from app.config import CONFIG_MAP
-from app.extensions import db as sqlalchemy_db
-from .db import init_db
+from app.config import config_by_name
+from app.extensions import db, migrate
+from app.routes_auth import auth_bp
+from app.routes_recipes import recipes_bp
 
 
 def create_app(config_name="development"):
     app = Flask(__name__)
+    app.config.from_object(config_by_name[config_name])
 
-    config_class = CONFIG_MAP.get(config_name)
-    if config_class is None:
-        raise ValueError(f"Unknown config_name: {config_name}")
-    app.config.from_object(config_class)
-
-    if config_name == "production" and not app.config.get("JWT_SECRET"):
-        raise RuntimeError("JWT_SECRET environment variable must be set in production")
+    from app.extensions import db as sqlalchemy_db
 
     sqlalchemy_db.init_app(app)
-    init_db(app)
+    migrate.init_app(app, sqlalchemy_db)
 
-    from .routes_auth import auth_bp
-    from .routes_recipes import recipes_bp
+    # Ensure models are imported so Flask-Migrate detects them
+    from app import models  # noqa: F401
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(recipes_bp)
-
-    @app.teardown_appcontext
-    def close_db(exception):
-        db = g.pop("db", None)
-        if db is not None:
-            db.close()
-
-    @app.get("/")
-    def hello():
-        return jsonify({"message": "Recipe Box API is running"}), 200
 
     return app
