@@ -1,7 +1,7 @@
 from flask import Flask
 
 from app.config import config_by_name
-from app.extensions import db, migrate
+from app.extensions import cache, migrate
 from app.routes_auth import auth_bp
 from app.routes_recipes import recipes_bp
 
@@ -14,6 +14,7 @@ def create_app(config_name="development"):
 
     sqlalchemy_db.init_app(app)
     migrate.init_app(app, sqlalchemy_db)
+    cache.init_app(app)
 
     # Ensure models are imported so Flask-Migrate detects them
     from app import models  # noqa: F401

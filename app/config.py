@@ -14,12 +14,16 @@ class DevelopmentConfig(Config):
     SQLALCHEMY_DATABASE_URI = os.environ.get(
         "DATABASE_URL", "sqlite:///recipes.db"
     )
+    CACHE_TYPE = "SimpleCache"
+    CACHE_DEFAULT_TIMEOUT = 300
 
 
 class TestingConfig(Config):
     TESTING = True
     DATABASE = "instance/test_recipes.db"
     SQLALCHEMY_DATABASE_URI = "sqlite:///test_recipes.db"
+    CACHE_TYPE = "SimpleCache"
+    CACHE_DEFAULT_TIMEOUT = 300
 
 
 config_by_name = {
