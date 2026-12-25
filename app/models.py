@@ -22,6 +22,7 @@ class Recipe(db.Model):
     ingredients = db.Column(db.String, nullable=False)
     instructions = db.Column(db.String, nullable=False, default="")
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    prep_time_minutes = db.Column(db.Integer, nullable=True)
 
     owner = db.relationship("User", back_populates="recipes")
 
