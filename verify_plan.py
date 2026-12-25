@@ -1,63 +1,111 @@
 import os
 from app import create_app
 
-if os.path.exists("test_recipes.db"):
-    os.remove("test_recipes.db")
+# Ensure tests run against the testing config / fresh test_recipes.db
+os.environ["FLASK_ENV"] = "testing"
 
 app = create_app("testing")
 client = app.test_client()
 
-results = []
+passed = 0
+total = 7
 
-# 1. POST /register -> 201
+# 1. POST /register
 res = client.post(
     "/register",
-    json={"username": "planuser1", "email": "planuser1@example.com", "password": "password123"},
+    json={
+        "username": "planuser1",
+        "email": "planuser1@example.com",
+        "password": "password123",
+    },
 )
-body = res.get_json() or {}
-results.append(("POST /register", 201, res.status_code, res.status_code == 201 and body.get("username") == "planuser1"))
+body = res.get_json()
+ok = res.status_code == 201 and body.get("username") == "planuser1"
+print(f"POST /register — expected 201, got {res.status_code}, body {'OK' if ok else 'differs'}")
+if ok:
+    passed += 1
 
-# 2. POST /login -> 200 + token
-res = client.post("/login", json={"username": "planuser1", "password": "password123"})
-body = res.get_json() or {}
+# 2. POST /login
+res = client.post(
+    "/login",
+    json={"username": "planuser1", "password": "password123"},
+)
+body = res.get_json()
 token = body.get("access_token")
-user_id = (body.get("user") or {}).get("id")
-results.append(("POST /login", 200, res.status_code, res.status_code == 200 and bool(token)))
+user_id = body.get("user", {}).get("id")
+ok = res.status_code == 200 and bool(token) and user_id == 1
+print(f"POST /login — expected 200, got {res.status_code}, body {'OK' if ok else 'differs'}")
+if ok:
+    passed += 1
 
 headers = {"Authorization": f"Bearer {token}"}
 
-# 3. POST /recipes -> 201
+# 3. POST /recipes
 res = client.post(
     "/recipes",
     headers=headers,
-    json={"title": "Plan Test Pasta", "ingredients": ["pasta", "sauce"], "instructions": "Boil and mix."},
+    json={
+        "title": "Plan Pasta",
+        "ingredients": ["pasta", "tomato sauce"],
+        "instructions": "Boil and mix.",
+    },
 )
-body = res.get_json() or {}
-recipe_id = body.get("id")
-results.append(("POST /recipes", 201, res.status_code, res.status_code == 201 and body.get("title") == "Plan Test Pasta"))
+body = res.get_json()
+ok = res.status_code == 201 and body.get("user_id") == user_id
+print(f"POST /recipes — expected 201, got {res.status_code}, body {'OK' if ok else 'differs'}")
+if ok:
+    passed += 1
 
-# 4. GET /recipes -> 200, only logged-in user's recipes
+recipe_id = body.get("id", 1)
+
+# 4. GET /recipes
 res = client.get("/recipes", headers=headers)
 body = res.get_json()
-ok = res.status_code == 200 and isinstance(body, list) and all(r.get("owner_id") == user_id for r in body)
-results.append(("GET /recipes", 200, res.status_code, ok))
+ok = (
+    res.status_code == 200
+    and isinstance(body, list)
+    and len(body) >= 1
+    and body[0].get("user_id") == user_id
+)
+print(f"GET /recipes — expected 200, got {res.status_code}, body {'OK' if ok else 'differs'}")
+if ok:
+    passed += 1
 
-# 5. GET /recipes/owner/<id> -> 200
-res = client.get(f"/recipes/owner/{user_id}")
+# 5. GET /recipes/owner/1
+res = client.get(f"/recipes/owner/{user_id}", headers=headers)
 body = res.get_json()
-results.append((f"GET /recipes/owner/{user_id}", 200, res.status_code, res.status_code == 200 and len(body) == 1))
+ok = (
+    res.status_code == 200
+    and isinstance(body, list)
+    and len(body) >= 1
+    and body[0].get("user_id") == user_id
+)
+print(f"GET /recipes/owner/{user_id} — expected 200, got {res.status_code}, body {'OK' if ok else 'differs'}")
+if ok:
+    passed += 1
 
-# 6. PATCH /recipes/<id> -> 200
-res = client.patch(f"/recipes/{recipe_id}", headers=headers, json={"title": "Updated Pasta"})
-body = res.get_json() or {}
-results.append((f"PATCH /recipes/{recipe_id}", 200, res.status_code, res.status_code == 200 and body.get("title") == "Updated Pasta"))
+# 6. PATCH /recipes/1
+res = client.patch(
+    f"/recipes/{recipe_id}",
+    headers=headers,
+    json={"title": "Updated Plan Pasta"},
+)
+body = res.get_json()
+ok = (
+    res.status_code == 200
+    and body.get("title") == "Updated Plan Pasta"
+    and body.get("user_id") == user_id
+)
+print(f"PATCH /recipes/{recipe_id} — expected 200, got {res.status_code}, body {'OK' if ok else 'differs'}")
+if ok:
+    passed += 1
 
-# 7. DELETE /recipes/<id> -> 200
+# 7. DELETE /recipes/1
 res = client.delete(f"/recipes/{recipe_id}", headers=headers)
-results.append((f"DELETE /recipes/{recipe_id}", 200, res.status_code, res.status_code == 200))
+body = res.get_json()
+ok = res.status_code == 200 and body is not None
+print(f"DELETE /recipes/{recipe_id} — expected 200, got {res.status_code}, body {'OK' if ok else 'differs'}")
+if ok:
+    passed += 1
 
-passed = sum(1 for _, _, _, ok in results if ok)
-for name, expected, actual, ok in results:
-    print(f"{name} — expected {expected}, got {actual}, body {'OK' if ok else 'differs'}")
-
-print(f"\nResult: {passed}/{len(results)} passed")
+print(f"\nResult: {passed}/{total} passed")

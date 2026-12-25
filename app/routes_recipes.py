@@ -82,7 +82,7 @@ def delete_recipe(recipe_id):
     if row is None:
         return jsonify({"error": "Recipe not found"}), 404
 
-    if g.user_role != "admin" and row["owner_id"] != g.user_id:
+    if g.user_role != "admin" and row.user_id != g.user_id:
         return jsonify({"error": "Forbidden"}), 403
 
     delete_recipe_in_db(recipe_id)

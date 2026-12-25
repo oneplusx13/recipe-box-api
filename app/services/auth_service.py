@@ -1,43 +1,56 @@
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import current_app, g, jsonify, request
-from jose import jwt
+from jose import JWTError, jwt
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.db import get_db
+from app.extensions import db
+from app.models import User
 
 
 def register_user(username, email, password):
+    username = (username or "").strip()
+    email = (email or "").strip()
+    password = password or ""
+
     if not username or not email or not password:
         return {"error": "username, email, and password are required"}, 400
 
     password_hash = generate_password_hash(password, method="pbkdf2:sha256")
-    db = get_db()
+    user = User(
+        username=username,
+        email=email,
+        password_hash=password_hash,
+        role="user",
+    )
+
     try:
-        cursor = db.execute(
-            "INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, 'user')",
-            (username, email, password_hash),
-        )
-        db.commit()
-    except sqlite3.IntegrityError:
+        db.session.add(user)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
         return {"error": "Username or email already exists"}, 409
 
     return {
-        "id": cursor.lastrowid,
-        "username": username,
-        "email": email,
-        "role": "user",
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "role": user.role,
     }, 201
 
 
 def login_user(username, password):
+    username = (username or "").strip()
+    password = password or ""
+
     if not username or not password:
         return {"error": "username and password are required"}, 400
 
-    db = get_db()
-    user = db.execute(
+    sqlite_db = get_db()
+    user = sqlite_db.execute(
         "SELECT id, username, email, password_hash, role FROM users WHERE username = ?",
         (username,),
     ).fetchone()
@@ -46,23 +59,22 @@ def login_user(username, password):
         return {"error": "Invalid credentials"}, 401
 
     now = datetime.now(timezone.utc)
-    exp = now + timedelta(minutes=current_app.config["JWT_EXPIRES_MINUTES"])
+    expires_minutes = current_app.config.get("JWT_EXPIRES_MINUTES", 60)
     payload = {
         "sub": str(user["id"]),
         "role": user["role"],
         "iat": int(now.timestamp()),
-        "exp": int(exp.timestamp()),
+        "exp": int((now + timedelta(minutes=expires_minutes)).timestamp()),
     }
 
-    access_token = jwt.encode(
+    token = jwt.encode(
         payload,
         current_app.config["JWT_SECRET"],
-        algorithm=current_app.config["JWT_ALGORITHM"],
+        algorithm=current_app.config.get("JWT_ALGORITHM", "HS256"),
     )
 
     return {
-        "access_token": access_token,
-        "token_type": "bearer",
+        "access_token": token,
         "user": {
             "id": user["id"],
             "username": user["username"],
@@ -86,11 +98,11 @@ def token_required(f):
             payload = jwt.decode(
                 token,
                 current_app.config["JWT_SECRET"],
-                algorithms=[current_app.config["JWT_ALGORITHM"]],
+                algorithms=[current_app.config.get("JWT_ALGORITHM", "HS256")],
             )
             g.user_id = int(payload["sub"])
             g.user_role = payload.get("role", "user")
-        except (jwt.JWTError, KeyError, ValueError, TypeError):
+        except (JWTError, KeyError, ValueError):
             return jsonify({"error": "Invalid or expired token"}), 401
 
         return f(*args, **kwargs)
