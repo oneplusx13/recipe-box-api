@@ -6,7 +6,6 @@ from jose import JWTError, jwt
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from app.db import get_db
 from app.extensions import db
 from app.models import User
 
@@ -49,20 +48,16 @@ def login_user(username, password):
     if not username or not password:
         return {"error": "username and password are required"}, 400
 
-    sqlite_db = get_db()
-    user = sqlite_db.execute(
-        "SELECT id, username, email, password_hash, role FROM users WHERE username = ?",
-        (username,),
-    ).fetchone()
+    user = User.query.filter_by(username=username).first()
 
-    if user is None or not check_password_hash(user["password_hash"], password):
+    if user is None or not check_password_hash(user.password_hash, password):
         return {"error": "Invalid credentials"}, 401
 
     now = datetime.now(timezone.utc)
     expires_minutes = current_app.config.get("JWT_EXPIRES_MINUTES", 60)
     payload = {
-        "sub": str(user["id"]),
-        "role": user["role"],
+        "sub": str(user.id),
+        "role": user.role,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=expires_minutes)).timestamp()),
     }
@@ -76,10 +71,10 @@ def login_user(username, password):
     return {
         "access_token": token,
         "user": {
-            "id": user["id"],
-            "username": user["username"],
-            "email": user["email"],
-            "role": user["role"],
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role,
         },
     }, 200
 

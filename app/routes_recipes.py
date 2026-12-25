@@ -6,7 +6,6 @@ from app.services.recipe_service import (
     create_recipe_service,
     delete_recipe_service,
     get_recipe_service,
-    list_recipes_by_owner_service,
     list_recipes_service,
     update_recipe_service,
 )
@@ -15,7 +14,7 @@ recipes_bp = Blueprint("recipes", __name__)
 
 
 @recipes_bp.route("/recipes", methods=["GET"])
-@cache.cached(timeout=30)
+@cache.cached(timeout=30, key_prefix="recipes_list")
 def list_recipes():
     recipes, error = list_recipes_service()
     if error:
@@ -24,14 +23,13 @@ def list_recipes():
     return jsonify(recipes), 200
 
 
-@recipes_bp.route("/recipes/owner/<int:owner_id>", methods=["GET"])
-@token_required
-def get_recipes_by_owner(owner_id):
-    recipes, error = list_recipes_by_owner_service(owner_id)
+@recipes_bp.route("/recipes/<int:recipe_id>", methods=["GET"])
+def get_recipe(recipe_id):
+    recipe, error = get_recipe_service(recipe_id)
     if error:
         message, status = error
         return jsonify({"error": message}), status
-    return jsonify(recipes), 200
+    return jsonify(recipe), 200
 
 
 @recipes_bp.route("/recipes", methods=["POST"])
@@ -42,17 +40,8 @@ def create_recipe():
     if error:
         message, status = error
         return jsonify({"error": message}), status
+    cache.delete("recipes_list")
     return jsonify(recipe), 201
-
-
-@recipes_bp.route("/recipes/<int:recipe_id>", methods=["GET"])
-@token_required
-def get_recipe(recipe_id):
-    recipe, error = get_recipe_service(recipe_id)
-    if error:
-        message, status = error
-        return jsonify({"error": message}), status
-    return jsonify(recipe), 200
 
 
 @recipes_bp.route("/recipes/<int:recipe_id>", methods=["PATCH"])
@@ -63,6 +52,7 @@ def update_recipe(recipe_id):
     if error:
         message, status = error
         return jsonify({"error": message}), status
+    cache.delete("recipes_list")
     return jsonify(recipe), 200
 
 
@@ -73,4 +63,5 @@ def delete_recipe(recipe_id):
     if error:
         message, status = error
         return jsonify({"error": message}), status
+    cache.delete("recipes_list")
     return jsonify(result), 200
