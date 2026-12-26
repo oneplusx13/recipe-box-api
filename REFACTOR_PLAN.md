@@ -1,11 +1,16 @@
-[ ] POST /register with new username → 201, user created
-[ ] POST /login with correct creds → 200, returns token
-[ ] GET /recipes → 200, returns list of recipes for logged-in user
-[ ] POST /recipes with valid body and token → 201, recipe created
+# REFACTOR_PLAN.md — Recipe Box API
 
-Target package layout (planned):
+## Current Architecture
 
+```text
 app/
-  auth/      - login, registration, JWT/decorators
-  recipes/   - recipe routes: create, list, get, update, delete
-  db/        - database connection, cursor, commits, helpers
+  __init__.py          # App factory (create_app), blueprint & extension registration
+  extensions.py        # Shared extensions (db, migrate, cache, etc.)
+  models.py            # SQLAlchemy models (User, Recipe, Tag, recipe_tags) + DB helpers
+  routes_auth.py       # Auth blueprint: /register, /login
+  routes_recipes.py    # Recipes blueprint: CRUD + /recipes/<id>/tags
+  services/
+    auth_service.py    # Password hashing, JWT creation/verification, @token_required
+    recipe_service.py  # Business logic & (data, error) tuple responses for recipes & tags
+migrations/            # Alembic migrations (including tags & recipe_tags)
+wsgi.py                # Entry point for Flask CLI / WSGI server
