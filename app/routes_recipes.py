@@ -8,6 +8,7 @@ from app.services.recipe_service import (
     get_recipe_service,
     list_recipes_service,
     update_recipe_service,
+    update_recipe_tags,
 )
 
 recipes_bp = Blueprint("recipes", __name__)
@@ -65,3 +66,21 @@ def delete_recipe(recipe_id):
         return jsonify({"error": message}), status
     cache.delete("recipes_list")
     return jsonify(result), 200
+
+
+@recipes_bp.route("/recipes/<int:recipe_id>/tags", methods=["POST"])
+@token_required
+def set_recipe_tags(recipe_id):
+    data = request.get_json() or {}
+    tag_names = data.get("tags")
+
+    if not isinstance(tag_names, list):
+        return jsonify({"error": "'tags' must be a list of strings"}), 400
+
+    recipe, error = update_recipe_tags(recipe_id, g.user_id, tag_names)
+    if error:
+        message, status = error
+        return jsonify({"error": message}), status
+
+    cache.delete("recipes_list")
+    return jsonify(recipe), 200

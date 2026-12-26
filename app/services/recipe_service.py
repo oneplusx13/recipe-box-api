@@ -1,6 +1,7 @@
 from app.extensions import db
 from app.models import (
     Recipe,
+    Tag,
     User,
     create_recipe_in_db,
     delete_recipe_in_db,
@@ -106,3 +107,31 @@ def delete_recipe_service(recipe_id, user_id, role):
 
     delete_recipe_in_db(recipe_id)
     return {"message": "Recipe deleted"}, None
+
+
+def update_recipe_tags(recipe_id: int, user_id: int, tag_names: list[str]):
+    """
+    For this recipe (owned by this user), make its tags match this list of names.
+    Return (recipe_dict, None) on success, or (None, (message, status)) on error.
+    """
+    recipe = Recipe.query.filter_by(id=recipe_id, user_id=user_id).first()
+    if recipe is None:
+        return None, ("Recipe not found", 404)
+
+    tags = []
+    seen = set()
+    for raw_name in tag_names:
+        name = str(raw_name).strip().lower()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+
+        tag = Tag.query.filter_by(name=name).first()
+        if tag is None:
+            tag = Tag(name=name)
+            db.session.add(tag)
+        tags.append(tag)
+
+    recipe.tags = tags
+    db.session.commit()
+    return recipe.to_dict(), None

@@ -1,6 +1,22 @@
 from app.db import get_db
 from app.extensions import db
 
+recipe_tags = db.Table(
+    "recipe_tags",
+    db.Column(
+        "recipe_id",
+        db.Integer,
+        db.ForeignKey("recipes.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    db.Column(
+        "tag_id",
+        db.Integer,
+        db.ForeignKey("tags.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
 
 class User(db.Model):
     __tablename__ = "users"
@@ -14,6 +30,25 @@ class User(db.Model):
     recipes = db.relationship("Recipe", back_populates="owner")
 
 
+class Tag(db.Model):
+    __tablename__ = "tags"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String, nullable=False, unique=True)
+
+    recipes = db.relationship(
+        "Recipe",
+        secondary=recipe_tags,
+        back_populates="tags",
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "name": self.name,
+        }
+
+
 class Recipe(db.Model):
     __tablename__ = "recipes"
 
@@ -25,6 +60,11 @@ class Recipe(db.Model):
     prep_time_minutes = db.Column(db.Integer, nullable=True)
 
     owner = db.relationship("User", back_populates="recipes")
+    tags = db.relationship(
+        "Tag",
+        secondary=recipe_tags,
+        back_populates="recipes",
+    )
 
     def to_dict(self):
         return {
@@ -33,6 +73,7 @@ class Recipe(db.Model):
             "ingredients": self.ingredients,
             "instructions": self.instructions,
             "user_id": self.user_id,
+            "tags": [tag.name for tag in self.tags],
         }
 
 
